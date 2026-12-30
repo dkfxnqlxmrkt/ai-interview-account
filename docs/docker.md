@@ -66,7 +66,7 @@ printf %s "$JWT_PRIVATE_KEY" | base64 -d | openssl pkey -inform DER -pubout -out
   CREATE DATABASE ai_interview_account OWNER ai_interview_account;
   ```
 
-- **Kafka**: 없어도 앱은 뜨고 로그인도 된다. 뜰 때 `user.withdrawn` 토픽을 선언하는데(파티션 3, 복제 1, `retention.ms=-1`), 연결이 되지 않으면 최대 30초쯤 기다린 뒤 이어서 뜬다. 실패하면 다시 선언하지 않는다. 이 토픽은 이 서비스만 선언하므로, 토픽이 아직 없었다면 Kafka가 뜬 뒤 재시작한다.
+- **Kafka**: 없어도 앱은 뜨고 로그인도 된다. 뜰 때 `user.withdrawn` 토픽을 선언하는데(파티션 3, 복제 1, `retention.ms=-1`), 연결이 되지 않으면 최대 30초쯤 기다린 뒤 이어서 뜬다. 실패하면 뒤에서 성공할 때까지 다시 선언하고(실패한 뒤 10초 간격), 그동안 탈퇴 소식은 `user_withdrawn_outbox`에 쌓인다. Kafka가 뜨면 재시작하지 않아도 토픽을 만들고 쌓인 소식을 보낸다. `WITHDRAWAL_PUBLISH_ENABLED=false`면 다시 선언하지 않는다.
 - **SMTP**: 없어도 뜬다. 인증 코드 메일을 보내지 못해 일반 가입이 `503 EMAIL_SEND_FAILED`다.
 - **probe**: `/actuator/health/liveness`, `/actuator/health/readiness`(인증 없음). readiness는 앱이 다 떴는지만 보고 DB·Kafka·SMTP 연결 상태는 보지 않는다. 기동을 기다리는 시간은 위 Kafka 대기까지 넉넉히 60초 넘게 잡는다.
 - **Ingress**: `/api/v1/auth`, `/api/v1/users`, `/api/v1/admin`, `/oauth2`, `/login/oauth2`를 이 서비스로 보낸다. `/internal`과 `/.well-known/jwks.json`은 열지 않는다.

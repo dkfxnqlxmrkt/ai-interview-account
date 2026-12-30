@@ -13,6 +13,8 @@ import org.springframework.kafka.core.KafkaAdmin;
  * <p>브로커 자동 생성에 의존하지 않는다. 애플리케이션이 뜰 때 {@link KafkaAdmin}이 토픽이 없으면 만들고, 있으면 여기에 적은 설정만
  * 맞춘다({@code spring.kafka.admin.modify-topic-configs}). 파티션이 설정값보다 적으면 늘린다(줄이지는 않는다). 이 토픽은 이
  * 서비스만 선언한다.
+ *
+ * <p>기동할 때 Kafka가 없어 실패하면 {@code WithdrawalOutbox}의 주기 발행이 성공할 때까지 다시 선언한다.
  */
 @Configuration(proxyBeanMethods = false)
 public class KafkaTopicConfig {

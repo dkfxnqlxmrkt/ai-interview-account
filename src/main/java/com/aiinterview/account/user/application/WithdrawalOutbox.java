@@ -5,6 +5,7 @@ import com.aiinterview.account.global.kafka.KafkaAckSender;
 import com.aiinterview.account.global.kafka.KafkaTopics;
 import com.aiinterview.account.global.trace.TraceIdFilter;
 import com.aiinterview.account.user.domain.UserWithdrawnEvent;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -12,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.jdbc.core.DataClassRowMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,9 +30,16 @@ public class WithdrawalOutbox {
 
     static final String USER_WITHDRAWN = "USER_WITHDRAWN";
 
+    /** 시도할 때마다 AdminClient를 새로 만들고 로그를 남기므로 발행 주기(1초)마다 하지 않는다. */
+    private static final Duration DECLARE_RETRY_INTERVAL = Duration.ofSeconds(10);
+
     private final JdbcTemplate jdbcTemplate;
     private final JsonMapper jsonMapper;
     private final KafkaAckSender sender;
+    private final KafkaAdmin kafkaAdmin;
+
+    private boolean topicDeclared;
+    private long lastDeclareFailure;
 
     private record Pending(long idx, String eventId, String traceId, String userIdx, String message) {}
 
@@ -49,11 +58,16 @@ public class WithdrawalOutbox {
     /**
      * 저장된 소식을 보내고, 브로커가 확인한 것만 지운다. 하나라도 실패하면 멈추고 나머지는 다음 주기에 보낸다. 브로커가 멈췄을 때 행마다 기다리지 않기 위해서다.
      *
+     * <p>토픽 선언에 성공하기 전에는 보내지 않는다. 없는 토픽에 보내면 계속 실패하거나, 브로커가 보관 기간이 7일인 토픽을 자동으로 만들 수 있다.
+     *
      * <p>{@code app.withdrawal.publish-enabled}가 켜져 있을 때만 주기 작업이 부른다.
      *
      * <p>Pod가 잠깐 둘이면 같은 소식이 두 번 나갈 수 있다. 받는 쪽은 중복을 견딘다.
      */
     public void publishPending() {
+        if (!topicDeclared && !declareTopic()) {
+            return;
+        }
         List<Pending> pending = jdbcTemplate.query(
                 "SELECT idx, event_id, trace_id, user_idx, message FROM user_withdrawn_outbox ORDER BY idx",
                 new DataClassRowMapper<>(Pending.class));
@@ -64,6 +78,24 @@ public class WithdrawalOutbox {
                 }
             }
         }
+    }
+
+    /** 기동할 때의 선언은 결과를 알 수 없고 실패해도 다시 하지 않으므로, 성공할 때까지 여기서 다시 선언한다. */
+    private boolean declareTopic() {
+        if (lastDeclareFailure != 0 && System.nanoTime() - lastDeclareFailure < DECLARE_RETRY_INTERVAL.toNanos()) {
+            return false;
+        }
+        String cause = "not initialized";
+        try {
+            topicDeclared = kafkaAdmin.initialize();
+        } catch (RuntimeException e) {
+            cause = String.valueOf(e.getCause());
+        }
+        if (!topicDeclared) {
+            lastDeclareFailure = System.nanoTime();
+            log.warn("Topic declaration failed, will retry. topic={}, cause={}", KafkaTopics.USER_WITHDRAWN, cause);
+        }
+        return topicDeclared;
     }
 
     private boolean publish(Pending event) {
