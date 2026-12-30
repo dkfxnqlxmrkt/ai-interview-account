@@ -73,7 +73,7 @@ AI 면접 시스템의 계정 서비스 레포지토리. 멀티레포 구성·�
 ### Kafka
 
 - 탈퇴 소식은 회원 삭제와 같은 트랜잭션에서 `user_withdrawn_outbox`에 저장하고(`WithdrawalOutbox`), 1초 주기 작업이 브로커 확인을 받은 행만 지운다. 요청 스레드에서 직접 발행하지 않는다.
-- 토픽은 `user.withdrawn` 하나만 선언한다. 나머지는 `.retry`·`.dlq`를 포함해 backend가 선언한다. `user.withdrawn`은 이 서비스만 선언한다(파티션 3, 복제 1, `retention.ms=-1`).
+- 토픽은 `user.withdrawn` 하나만 선언한다. 나머지는 `.retry`·`.dlq`를 포함해 backend가 선언한다. `user.withdrawn`은 이 서비스만 선언한다(파티션 3, 복제 1, `retention.ms=-1`). 기동할 때 실패하면 주기 발행이 성공할 때까지 다시 선언하고, 그 전에는 소식을 보내지 않는다.
 - Kafka가 없거나 멈춰도 앱이 뜨고 로그인·탈퇴가 되어야 한다.
 
 ### Pod는 1개

@@ -29,6 +29,11 @@ spring:
     admin:
       # 이미 있는 토픽의 설정도 KafkaTopicConfig에 적은 값(user.withdrawn의 보관 기간)으로 맞춘다. 적지 않은 설정은 그대로 둔다.
       modify-topic-configs: true
+      properties:
+        # Kafka가 없을 때 토픽 선언을 되풀이하므로 로그를 줄인다. 기본값(rebootstrap)이면 연결이 거부되는 동안 쉬지 않고 돌며 초당 수천 줄을 남긴다.
+        metadata.recovery.strategy: none
+        # 재연결 간격 상한. 기본값은 1초다.
+        reconnect.backoff.max.ms: 10000
     producer:
       # 값은 WithdrawalOutbox가 만든 JSON 문자열이다. Spring 타입 헤더(__TypeId__)를 붙이지 않는다 (설계 문서 3-3의 2장).
       key-serializer: org.apache.kafka.common.serialization.StringSerializer

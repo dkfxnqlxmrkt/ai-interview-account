@@ -51,6 +51,8 @@ class WithdrawalKafkaOutageIntegrationTest {
 
     @Test
     void Kafka가_멈춘_동안_탈퇴해도_성공하고_복구되면_소식을_보낸다() throws Exception {
+        // 소식이 한 번 나갔으면 토픽 선언이 끝난 것이다. 선언 전에 멈추면 발행을 시도하지 않는다.
+        withdraw(TestUsers.signupAndLogin(mockMvc, jsonMapper, jdbcTemplate));
         TestUser leaver = TestUsers.signupAndLogin(mockMvc, jsonMapper, jdbcTemplate);
         Set<String> messages = new HashSet<>();
         // 앞 테스트가 남긴 소식이 있으면 그것부터 보내다 멈춰 이 회원의 소식은 시도하지 않는다.
@@ -63,11 +65,7 @@ class WithdrawalKafkaOutageIntegrationTest {
                 .pauseContainerCmd(kafka.getContainerId())
                 .exec();
         try {
-            mockMvc.perform(post("/api/v1/users/me/withdrawal")
-                            .header(HttpHeaders.AUTHORIZATION, leaver.authorization())
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"currentPassword\": \"password123\"}"))
-                    .andExpect(status().isNoContent());
+            withdraw(leaver);
             assertThat(count("users", "idx", leaver.id())).isZero();
 
             // 새로 가입하고 로그인할 수 있다.
@@ -97,6 +95,14 @@ class WithdrawalKafkaOutageIntegrationTest {
         assertThat(KafkaTestRecords.receive(kafkaAdmin, "user.withdrawn", String.valueOf(leaver.id()), 1))
                 .isNotEmpty()
                 .allSatisfy(record -> assertThat(messages).containsExactly(record.value()));
+    }
+
+    private void withdraw(TestUser user) throws Exception {
+        mockMvc.perform(post("/api/v1/users/me/withdrawal")
+                        .header(HttpHeaders.AUTHORIZATION, user.authorization())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\": \"password123\"}"))
+                .andExpect(status().isNoContent());
     }
 
     private int count(String table, String column, Long userId) {
