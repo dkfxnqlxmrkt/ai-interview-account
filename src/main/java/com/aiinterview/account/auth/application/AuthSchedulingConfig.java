@@ -38,7 +38,7 @@ public class AuthSchedulingConfig implements SchedulingConfigurer {
     public AuthSchedulingConfig(
             TokenService tokenService,
             WithdrawalOutbox withdrawalOutbox,
-            @Value("${app.withdrawal.publish-enabled:false}") boolean publishEnabled) {
+            @Value("${app.withdrawal.publish-enabled}") boolean publishEnabled) {
         this.tokenService = tokenService;
         this.withdrawalOutbox = withdrawalOutbox;
         this.publishEnabled = publishEnabled;

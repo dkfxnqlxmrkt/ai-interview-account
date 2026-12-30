@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.core.KafkaAdmin;
 
-/** 애플리케이션이 뜰 때 {@code user.withdrawn}만 backend 선언과 같은 값(파티션 3, 복제 1, 보관 기간 무제한)으로 만들어지는지 확인한다 (설계 문서 3-3의 1장). */
+/** 애플리케이션이 뜰 때 {@code user.withdrawn}만 파티션 3, 복제 1, 보관 기간 무제한으로 만들어지는지 확인한다 (설계 문서 3-3의 1장). */
 @IntegrationTest
 class KafkaTopicIntegrationTest {
 

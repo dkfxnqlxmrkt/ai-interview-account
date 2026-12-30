@@ -1,6 +1,6 @@
 server:
-  # 전환(AIS-101) 전 임시 포트. backend 8080, k3d 8081, notification 8082와 겹치지 않게 한다.
-  port: 8083
+  # Google에 등록한 콜백 주소가 localhost:8080이다. k3d는 8081, notification은 8082, backend는 8083을 쓴다.
+  port: 8080
 
 spring:
   config:
@@ -22,10 +22,6 @@ spring:
 
 app:
   auth:
-    jwt:
-      # .env의 JWT_*는 backend 키다. backend 키로 서명하면 이 서비스의 토큰이 backend에서 통하므로 넘어가지 않는다. 없으면 기동하지 않는다.
-      private-key: ${ACCOUNT_JWT_PRIVATE_KEY:}
-      additional-public-keys: ${ACCOUNT_JWT_ADDITIONAL_PUBLIC_KEYS:}
     oauth2:
       redirect-uri: ${OAUTH2_REDIRECT_URI:http://localhost:5173/oauth2/callback}
   cors:

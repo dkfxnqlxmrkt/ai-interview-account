@@ -14,7 +14,7 @@ docker build -t ai-interview-account:local .
 
 ## 환경변수
 
-이름은 backend와 같지만 `DB_*`와 `JWT_*`의 **값은 다르다**. backend의 값을 그대로 넣지 않는다.
+`DB_*`는 이 서비스 전용 DB의 값이다. backend(면접 DB)의 값을 넣지 않는다. JWT 개인키는 이 서비스만 갖는다.
 
 | 이름 | 뜻 | 필수 | 기본값 | 비밀 |
 | --- | --- | --- | --- | --- |
@@ -24,8 +24,8 @@ docker build -t ai-interview-account:local .
 | `DB_USER` | 전용 DB의 소유자 계정 | | `ai_interview_account` | |
 | `DB_PASSWORD` | 위 계정의 비밀번호 | ✓ | | ✓ |
 | `KAFKA_BOOTSTRAP_SERVERS` | 브로커 주소 | ✓ | | |
-| `WITHDRAWAL_PUBLISH_ENABLED` | 탈퇴 소식(`user.withdrawn`)을 Kafka로 보낼지. **AIS-101 전환 전에는 켜지 않는다.** 꺼져 있으면 `user_withdrawn_outbox`에 쌓이고, 켜면 쌓인 것부터 모두 나간다 | | `false` | |
-| `JWT_PRIVATE_KEY` | Access Token 서명 개인키(RS256). RSA 2048비트 이상, PKCS#8 DER의 Base64 한 줄. 전환 전에는 backend와 다른 임시 키를 넣는다 | ✓ | | ✓ |
+| `WITHDRAWAL_PUBLISH_ENABLED` | 탈퇴 소식(`user.withdrawn`)을 Kafka로 보낼지. 장애 때 잠깐 멈추는 용도로만 끈다. **꺼져 있는 동안에는 탈퇴한 회원의 면접이 지워지지 않는다.** 소식은 `user_withdrawn_outbox`에 쌓이고, 켜면 쌓인 것부터 모두 나간다 | | `true` | |
+| `JWT_PRIVATE_KEY` | Access Token 서명 개인키(RS256). RSA 2048비트 이상, PKCS#8 DER의 Base64 한 줄. | ✓ | | ✓ |
 | `JWT_ADDITIONAL_PUBLIC_KEYS` | 키 교체 때 함께 받는 공개키. X.509 SubjectPublicKeyInfo DER의 Base64, 쉼표로 구분 | | (빈 값) | |
 | `GOOGLE_CLIENT_ID` | Google OAuth2 | ✓ | | |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth2 | ✓ | | ✓ |
@@ -40,14 +40,12 @@ docker build -t ai-interview-account:local .
 | `SERVER_PORT` | HTTP 포트 | | `8080` | |
 | `JAVA_TOOL_OPTIONS` | JVM 옵션. 바꾸면 기본값을 통째로 덮어쓴다 | | `-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError` | |
 
-`local` 프로필은 infra `.env`를 backend와 함께 읽으므로 아래 키만 이름이 다르다.
+`local` 프로필은 infra `.env`를 읽는다. `.env`의 `DB_NAME`·`DB_USER`는 면접 DB이므로 아래 키만 이름이 다르다.
 
 | `local` 키 | 컨테이너의 이름 | 없으면 |
 | --- | --- | --- |
 | `ACCOUNT_DB_NAME` `ACCOUNT_DB_USER` | `DB_NAME` `DB_USER` | `ai_interview_account` |
 | `ACCOUNT_DB_PASSWORD` | `DB_PASSWORD` | `DB_PASSWORD`를 쓴다. 빈 값으로 두면 빈 비밀번호로 접속한다 |
-| `ACCOUNT_JWT_PRIVATE_KEY` | `JWT_PRIVATE_KEY` | 기동에 실패한다. backend의 `JWT_PRIVATE_KEY`로 넘어가지 않는다 |
-| `ACCOUNT_JWT_ADDITIONAL_PUBLIC_KEYS` | `JWT_ADDITIONAL_PUBLIC_KEYS` | (빈 값) |
 
 JWT 키는 아래 명령으로 만든다. OpenSSL 3.0의 `genpkey -outform DER`는 PKCS#1을 내므로 `pkcs8`을 거친다.
 
@@ -68,10 +66,10 @@ printf %s "$JWT_PRIVATE_KEY" | base64 -d | openssl pkey -inform DER -pubout -out
   CREATE DATABASE ai_interview_account OWNER ai_interview_account;
   ```
 
-- **Kafka**: 없어도 앱은 뜨고 로그인도 된다. 뜰 때 `user.withdrawn` 토픽을 선언하는데(파티션 3, 복제 1, `retention.ms=-1`), 연결이 되지 않으면 최대 30초쯤 기다린 뒤 이어서 뜬다. 실패하면 다시 선언하지 않으므로 토픽은 backend의 선언이나 재시작에 맡긴다.
+- **Kafka**: 없어도 앱은 뜨고 로그인도 된다. 뜰 때 `user.withdrawn` 토픽을 선언하는데(파티션 3, 복제 1, `retention.ms=-1`), 연결이 되지 않으면 최대 30초쯤 기다린 뒤 이어서 뜬다. 실패하면 다시 선언하지 않는다. 이 토픽은 이 서비스만 선언하므로, 토픽이 아직 없었다면 Kafka가 뜬 뒤 재시작한다.
 - **SMTP**: 없어도 뜬다. 인증 코드 메일을 보내지 못해 일반 가입이 `503 EMAIL_SEND_FAILED`다.
 - **probe**: `/actuator/health/liveness`, `/actuator/health/readiness`(인증 없음). readiness는 앱이 다 떴는지만 보고 DB·Kafka·SMTP 연결 상태는 보지 않는다. 기동을 기다리는 시간은 위 Kafka 대기까지 넉넉히 60초 넘게 잡는다.
-- **Ingress**: 전환 전에는 열지 않는다. 전환할 때도 `/internal`과 `/.well-known/jwks.json`은 열지 않는다.
+- **Ingress**: `/api/v1/auth`, `/api/v1/users`, `/api/v1/admin`, `/oauth2`, `/login/oauth2`를 이 서비스로 보낸다. `/internal`과 `/.well-known/jwks.json`은 열지 않는다.
 
 ## 실행 예
 
