@@ -31,8 +31,8 @@ class AuthSchedulingConfigTest {
             .withBean(WithdrawalOutbox.class, () -> withdrawalOutbox);
 
     @Test
-    void 발행을_켜지_않으면_만료_토큰만_정리하고_꺼져_있다고_로그를_남긴다(CapturedOutput output) {
-        runner.run(context -> {
+    void 발행을_끄면_만료_토큰만_정리하고_꺼져_있다고_로그를_남긴다(CapturedOutput output) {
+        runner.withPropertyValues("app.withdrawal.publish-enabled=false").run(context -> {
             verify(tokenService, timeout(5000)).deleteExpired(any(LocalDateTime.class));
             // 발행 주기(1초)보다 오래 기다린다.
             verify(withdrawalOutbox, after(2500).never()).publishPending();

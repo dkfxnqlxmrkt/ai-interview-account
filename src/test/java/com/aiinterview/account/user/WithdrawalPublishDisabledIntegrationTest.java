@@ -20,9 +20,9 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.json.JsonMapper;
 
-/** 발행 스위치({@code WITHDRAWAL_PUBLISH_ENABLED})를 켜지 않으면 주기 작업이 돌아도 탈퇴 소식이 Kafka로 나가지 않는지 확인한다. */
+/** 발행 스위치({@code WITHDRAWAL_PUBLISH_ENABLED})를 끄면 주기 작업이 돌아도 탈퇴 소식이 Kafka로 나가지 않는지 확인한다. */
 @IntegrationTest
-@TestPropertySource(properties = "app.scheduling.enabled=true")
+@TestPropertySource(properties = {"app.scheduling.enabled=true", "WITHDRAWAL_PUBLISH_ENABLED=false"})
 class WithdrawalPublishDisabledIntegrationTest {
 
     @Autowired

@@ -110,12 +110,12 @@ app:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS}
   withdrawal:
-    # 탈퇴 소식(user.withdrawn)을 Kafka로 보낼지. 꺼져 있어도 탈퇴는 되고 user_withdrawn_outbox에 쌓인다.
-    # 전환(AIS-101) 전에는 켜지 않는다. 이 DB의 회원 번호가 backend와 겹쳐, 면접 쪽이 번호가 같은 다른 회원의 면접을 지운다.
-    publish-enabled: ${WITHDRAWAL_PUBLISH_ENABLED:false}
+    # 탈퇴 소식(user.withdrawn)을 Kafka로 보낼지. 장애 때 잠깐 멈추는 용도로만 끈다.
+    # 꺼져 있어도 탈퇴는 되고 소식은 user_withdrawn_outbox에 쌓이지만, 다시 켤 때까지 탈퇴한 회원의 면접이 지워지지 않는다.
+    publish-enabled: ${WITHDRAWAL_PUBLISH_ENABLED:true}
   kafka:
     topic:
-      # user.withdrawn 선언. backend도 같은 토픽을 선언하므로 값이 같아야 한다. 단일 브로커이므로 복제 1
+      # user.withdrawn 선언. 이 서비스만 선언한다. 단일 브로커이므로 복제 1
       partitions: 3
       replicas: 1
 
