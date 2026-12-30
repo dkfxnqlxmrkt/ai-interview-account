@@ -1,0 +1,26 @@
+# 통합 테스트 전용 설정 (@ActiveProfiles("test")). datasource는 Testcontainers가 주입한다.
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: test-client-id
+            client-secret: test-client-secret
+
+app:
+  # 주기 작업을 끈다. 로직은 서비스를 직접 호출해 테스트한다. 필요한 테스트는 @WithdrawalPipelineTest로 켠다.
+  scheduling:
+    enabled: false
+  auth:
+    oauth2:
+      redirect-uri: http://localhost:5173/oauth2/callback
+  cors:
+    allowed-origins: http://localhost:5173
+
+logging:
+  structured:
+    format:
+      console: ""
+  pattern:
+    correlation: "[%X{traceId:-}] "
