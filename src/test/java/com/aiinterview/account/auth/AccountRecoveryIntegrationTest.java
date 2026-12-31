@@ -23,6 +23,7 @@ import com.aiinterview.account.support.Contracts;
 import com.aiinterview.account.support.IntegrationTest;
 import com.aiinterview.account.support.RefreshCookies;
 import com.aiinterview.account.support.TestUsers;
+import com.aiinterview.account.user.UserApiDocs;
 import com.aiinterview.account.user.domain.UserRepository;
 import java.util.Map;
 import java.util.UUID;
@@ -132,7 +133,8 @@ class AccountRecoveryIntegrationTest {
                         put("/api/v1/users/me/password").header(HttpHeaders.AUTHORIZATION, authorization),
                         Map.of("currentPassword", PASSWORD, "newPassword", NEW_PASSWORD))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PASSWORD_NOT_SET"));
+                .andExpect(jsonPath("$.code").value("PASSWORD_NOT_SET"))
+                .andDo(UserApiDocs.changePassword());
     }
 
     @Test
@@ -241,19 +243,39 @@ class AccountRecoveryIntegrationTest {
                         put("/api/v1/users/me/password").header(HttpHeaders.AUTHORIZATION, authorization),
                         Map.of("currentPassword", "wrong-password", "newPassword", NEW_PASSWORD))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_CURRENT_PASSWORD"));
+                .andExpect(jsonPath("$.code").value("INVALID_CURRENT_PASSWORD"))
+                .andDo(UserApiDocs.changePassword());
         perform(
                         put("/api/v1/users/me/password").header(HttpHeaders.AUTHORIZATION, authorization),
                         Map.of("currentPassword", PASSWORD, "newPassword", "short"))
-                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andDo(UserApiDocs.changePassword());
         perform(
                         put("/api/v1/users/me/password").header(HttpHeaders.AUTHORIZATION, authorization),
                         Map.of("currentPassword", PASSWORD, "newPassword", NEW_PASSWORD))
                 .andExpect(status().isNoContent())
                 .andExpect(cookie().maxAge(RefreshTokenCookies.NAME, 0))
-                .andExpect(cookie().path(RefreshTokenCookies.NAME, "/api/v1/auth"));
+                .andExpect(cookie().path(RefreshTokenCookies.NAME, "/api/v1/auth"))
+                .andDo(UserApiDocs.changePassword());
 
         expectPasswordChanged(device1, device2);
+    }
+
+    @Test
+    void 비밀번호_변경에서_현재_비밀번호를_5회_틀리면_잠긴다() throws Exception {
+        signup();
+        String authorization = "Bearer " + login(PASSWORD).get("accessToken").asString();
+        Map<String, String> wrong = Map.of("currentPassword", "wrong-password", "newPassword", NEW_PASSWORD);
+
+        for (int i = 0; i < 4; i++) {
+            perform(put("/api/v1/users/me/password").header(HttpHeaders.AUTHORIZATION, authorization), wrong)
+                    .andExpect(status().isBadRequest());
+        }
+        perform(put("/api/v1/users/me/password").header(HttpHeaders.AUTHORIZATION, authorization), wrong)
+                .andExpect(status().isLocked())
+                .andExpect(jsonPath("$.code").value("ACCOUNT_LOCKED"))
+                .andDo(UserApiDocs.changePassword());
     }
 
     @Test

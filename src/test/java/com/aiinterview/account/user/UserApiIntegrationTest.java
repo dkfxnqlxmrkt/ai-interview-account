@@ -5,6 +5,8 @@ import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -25,6 +27,8 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.ResultHandler;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.json.JsonMapper;
 
 @IntegrationTest
@@ -76,7 +80,8 @@ class UserApiIntegrationTest {
                 .andExpect(jsonPath("$.oauthConnections[0].connectedAt").value(matchesPattern(LOCAL_DATE_TIME)))
                 .andExpect(jsonPath("$.oauthConnections[0].oauth2UserId").doesNotExist())
                 .andExpect(jsonPath("$.oauthConnections[0].providerUserId").doesNotExist())
-                .andExpect(jsonPath("$..oauth2UserId").isEmpty());
+                .andExpect(jsonPath("$..oauth2UserId").isEmpty())
+                .andDo(UserApiDocs.getMe());
     }
 
     @Test
@@ -108,7 +113,8 @@ class UserApiIntegrationTest {
                 .andExpect(jsonPath("$.name").value("새이름"))
                 .andExpect(jsonPath("$.oauthConnections.length()").value(1))
                 .andExpect(jsonPath("$.oauthConnections[0].provider").value("GOOGLE"))
-                .andExpect(jsonPath("$.oauthConnections[0].connectedAt").value(matchesPattern(LOCAL_DATE_TIME)));
+                .andExpect(jsonPath("$.oauthConnections[0].connectedAt").value(matchesPattern(LOCAL_DATE_TIME)))
+                .andDo(UserApiDocs.updateMe());
     }
 
     @Test
@@ -159,7 +165,66 @@ class UserApiIntegrationTest {
                         """)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
-                .andExpect(jsonPath("$.fieldErrors[0].field").value("gender"));
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("gender"))
+                .andDo(UserApiDocs.updateMe());
+    }
+
+    @Test
+    void 다른_사용자의_전화번호로_바꾸면_409이다() throws Exception {
+        String body = """
+                {"phoneNumber": "%s"}
+                """.formatted(uniquePhone());
+        patchMe(signupToken(), body).andExpect(status().isOk());
+
+        patchMe(signupToken(), body)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DUPLICATE_PHONE_NUMBER"))
+                .andDo(UserApiDocs.updateMe());
+    }
+
+    @Test
+    void 토큰이_없거나_서명이_틀리면_401이다() throws Exception {
+        // RS256 JWT 모양이지만 서명이 틀린 토큰
+        String invalid = "Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln";
+        Map<MockHttpServletRequestBuilder, ResultHandler> requests = Map.of(
+                get("/api/v1/users/me"),
+                UserApiDocs.getMe(),
+                patch("/api/v1/users/me").content("{\"name\": \"새이름\"}"),
+                UserApiDocs.updateMe(),
+                put("/api/v1/users/me/password")
+                        .content("{\"currentPassword\": \"password123\", \"newPassword\": \"newPassword456\"}"),
+                UserApiDocs.changePassword(),
+                post("/api/v1/users/me/withdrawal").content("{\"currentPassword\": \"password123\"}"),
+                UserApiDocs.withdraw());
+
+        for (var request : requests.entrySet()) {
+            request.getKey().contentType(MediaType.APPLICATION_JSON);
+            mockMvc.perform(request.getKey())
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                    .andDo(request.getValue());
+            mockMvc.perform(request.getKey().header(HttpHeaders.AUTHORIZATION, invalid))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("INVALID_TOKEN"))
+                    .andDo(request.getValue());
+        }
+    }
+
+    @Test
+    void 탈퇴한_사용자의_토큰으로_조회하거나_수정하면_404이다() throws Exception {
+        User user =
+                oauth2LoginService.loginOrRegister(googleUser(uniqueEmail())).user();
+        String token = bearer(tokenService.issue(user, false).accessToken());
+        authService.withdraw(user.getId(), null, user.getEmail());
+
+        mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"))
+                .andDo(UserApiDocs.getMe());
+        patchMe(token, "{\"name\": \"새이름\"}")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"))
+                .andDo(UserApiDocs.updateMe());
     }
 
     @Test
