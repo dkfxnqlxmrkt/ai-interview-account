@@ -10,17 +10,9 @@ import java.time.LocalDateTime;
  *
  * @param loginId 일반 로그인 아이디. 소셜 로그인만 사용하는 사용자는 null
  * @param locked 현재 잠금 여부 (자동 해제 시간이 지났으면 false)
- * @param lockedAt 잠긴 시각. 잠겨 있을 때만 값이 있다.
  */
 public record AdminUserResponse(
-        Long userId,
-        String name,
-        String email,
-        String role,
-        String loginId,
-        boolean locked,
-        LocalDateTime lockedAt,
-        LocalDateTime createdAt) {
+        Long userId, String name, String email, String role, String loginId, boolean locked, LocalDateTime createdAt) {
 
     static AdminUserResponse of(User user, UserCredential credential, LocalDateTime now, Duration lockDuration) {
         boolean locked = credential != null && credential.isLocked(now, lockDuration);
@@ -31,7 +23,6 @@ public record AdminUserResponse(
                 user.getRole().name(),
                 credential == null ? null : credential.getLoginId(),
                 locked,
-                locked ? credential.getLockedAt() : null,
                 user.getCreatedAt());
     }
 }

@@ -62,7 +62,6 @@ class AdminUserApiIntegrationTest {
 
         JsonNode locked = findByLoginId(content, lockedLoginId);
         assertThat(locked.get("locked").asBoolean()).isTrue();
-        assertThat(locked.get("lockedAt").isNull()).isFalse();
         assertThat(locked.get("email").asString()).isEqualTo(lockedLoginId + "@example.com");
         assertThat(locked.get("role").asString()).isEqualTo("ROLE_USER");
     }
@@ -164,7 +163,6 @@ class AdminUserApiIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].loginId").value(lockedLoginId))
-                .andExpect(jsonPath("$.content[0].lockedAt").isString())
                 .andDo(AdminUserApiDocs.getUsers());
     }
 

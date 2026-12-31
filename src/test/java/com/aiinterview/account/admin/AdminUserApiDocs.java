@@ -72,8 +72,6 @@ public final class AdminUserApiDocs {
                 enumField(prefix + "role", Role.class, "권한"),
                 nullable(length(field(prefix + "loginId", STRING, "아이디. Google로만 가입한 회원은 null"), 1, 50)),
                 field(prefix + "locked", BOOLEAN, "지금 잠겨 있으면 true"),
-                nullable(pattern(
-                        field(prefix + "lockedAt", STRING, "잠긴 시각. 오프셋 없는 ISO-8601. 잠겨 있지 않으면 null"), LOCAL_DATE_TIME)),
                 pattern(field(prefix + "createdAt", STRING, "가입 시각. 오프셋 없는 ISO-8601"), LOCAL_DATE_TIME));
     }
 }
