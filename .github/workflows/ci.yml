@@ -20,7 +20,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # PR에서는 병합 커밋을 받는다. 명세를 비교할 부모(develop)까지 받는다.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       # 계약 테스트는 backend develop의 계약 폴더(JSON Schema·예시)로 검증한다.
       - name: Checkout backend contracts
@@ -46,6 +49,11 @@ jobs:
         run: ./gradlew build --no-daemon
         env:
           CONTRACTS_DIR: backend-contracts/src/test/resources/contracts
+
+      # 화면을 깨뜨리는 API 변경을 막는다. 의도한 변경은 docs/openapi.md의 절차를 따른다.
+      - name: Check OpenAPI compatibility
+        if: github.event_name == 'pull_request'
+        run: .github/openapi/check-compat.sh HEAD^1
 
       - name: Upload test reports
         if: failure()
