@@ -76,7 +76,7 @@ Refs: AIS-17
 ## Pull Request
 
 - 작업 브랜치 → `develop`으로 PR을 생성한다.
-- `.github/pull_request_template.md` 항목(작업 목적, 주요 변경 사항, 테스트 및 검증 결과, 관련 이슈)을 모두 채운다.
+- `.github/pull_request_template.md` 항목(작업 목적, 주요 변경 사항, 테스트 및 검증 결과, API 변경 확인, 관련 이슈)을 모두 채운다.
 - PR 제목은 Conventional Commits 형식으로 작성한다. (예: `feat(auth): JWT 로그인 기능 추가`)
 - 작업 브랜치 → `develop`은 Squash Merge, `develop` → `main`은 Merge Commit을 사용한다.
 - 병합 후 작업 브랜치는 삭제한다.

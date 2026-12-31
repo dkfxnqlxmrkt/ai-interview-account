@@ -70,15 +70,16 @@ class EmailVerificationIntegrationTest {
 
     @Test
     void 인증을_마친_이메일만_가입되고_인증_전에는_계정이_만들어지지_않는다() throws Exception {
-        send(email).andExpect(status().isNoContent());
+        send(email).andExpect(status().isNoContent()).andDo(AuthApiDocs.sendEmailVerification());
         String code = lastSentCode();
 
         signup(email)
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
+                .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"))
+                .andDo(AuthApiDocs.signup());
         assertThat(userCount(email)).isZero();
 
-        confirm(email, code).andExpect(status().isNoContent());
+        confirm(email, code).andExpect(status().isNoContent()).andDo(AuthApiDocs.confirmEmailVerification());
         signup(email).andExpect(status().isCreated());
 
         assertThat(userCount(email)).isOne();
@@ -105,11 +106,13 @@ class EmailVerificationIntegrationTest {
         for (int i = 0; i < 4; i++) {
             confirm(email, wrong)
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("INVALID_VERIFICATION_CODE"));
+                    .andExpect(jsonPath("$.code").value("INVALID_VERIFICATION_CODE"))
+                    .andDo(AuthApiDocs.confirmEmailVerification());
         }
         confirm(email, wrong)
                 .andExpect(status().isTooManyRequests())
-                .andExpect(jsonPath("$.code").value("VERIFICATION_ATTEMPTS_EXCEEDED"));
+                .andExpect(jsonPath("$.code").value("VERIFICATION_ATTEMPTS_EXCEEDED"))
+                .andDo(AuthApiDocs.confirmEmailVerification());
         confirm(email, code)
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("VERIFICATION_ATTEMPTS_EXCEEDED"));
@@ -126,7 +129,8 @@ class EmailVerificationIntegrationTest {
 
         confirm(email, code)
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VERIFICATION_CODE_EXPIRED"));
+                .andExpect(jsonPath("$.code").value("VERIFICATION_CODE_EXPIRED"))
+                .andDo(AuthApiDocs.confirmEmailVerification());
         signup(email).andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
     }
 
@@ -154,6 +158,7 @@ class EmailVerificationIntegrationTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("EMAIL_VERIFICATION_TOO_FREQUENT"))
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, containsString("Retry-After")))
+                .andDo(AuthApiDocs.sendEmailVerification())
                 .andReturn()
                 .getResponse()
                 .getHeader(HttpHeaders.RETRY_AFTER);
@@ -215,7 +220,8 @@ class EmailVerificationIntegrationTest {
 
         send(email)
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("DUPLICATE_EMAIL"));
+                .andExpect(jsonPath("$.code").value("DUPLICATE_EMAIL"))
+                .andDo(AuthApiDocs.sendEmailVerification());
     }
 
     @Test
@@ -224,7 +230,8 @@ class EmailVerificationIntegrationTest {
 
         send(email)
                 .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.code").value("EMAIL_SEND_FAILED"));
+                .andExpect(jsonPath("$.code").value("EMAIL_SEND_FAILED"))
+                .andDo(AuthApiDocs.sendEmailVerification());
         assertThat(verificationCount(email)).isZero();
     }
 
@@ -232,7 +239,16 @@ class EmailVerificationIntegrationTest {
     void 코드_형식이_숫자_6자리가_아니면_입력값_오류다() throws Exception {
         confirm(email, "12ab")
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andDo(AuthApiDocs.confirmEmailVerification());
+    }
+
+    @Test
+    void 이메일_형식이_아니면_코드를_보내지_않는다() throws Exception {
+        send("not-an-email")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andDo(AuthApiDocs.sendEmailVerification());
     }
 
     private String lastSentCode() {

@@ -16,6 +16,8 @@ import org.springframework.test.context.ActiveProfiles;
  *
  * <p>설정이 같은 테스트 클래스끼리 Spring 컨텍스트와 컨테이너를 재사용한다.
  *
+ * <p>MockMvc로 받은 응답은 {@link ApiResponseRecorder}가 모두 기록하고, {@code openApiTest}가 명세에 맞는지 검사한다.
+ *
  * <p>요청에 {@link ApiDocs}를 붙이면 OpenAPI 명세에 들어간다. ({@code docs/openapi.md})
  */
 @Target(ElementType.TYPE)
@@ -24,5 +26,5 @@ import org.springframework.test.context.ActiveProfiles;
 @AutoConfigureMockMvc
 @AutoConfigureRestDocs
 @ActiveProfiles("test")
-@Import({TestcontainersConfiguration.class, JwtTestKeys.class})
+@Import({TestcontainersConfiguration.class, JwtTestKeys.class, ApiResponseRecorder.class})
 public @interface IntegrationTest {}

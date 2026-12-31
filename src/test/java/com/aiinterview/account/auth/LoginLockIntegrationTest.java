@@ -46,7 +46,8 @@ class LoginLockIntegrationTest {
                 .andExpect(jsonPath("$.code").value("ACCOUNT_LOCKED"));
         login(loginId, PASSWORD)
                 .andExpect(status().isLocked())
-                .andExpect(jsonPath("$.code").value("ACCOUNT_LOCKED"));
+                .andExpect(jsonPath("$.code").value("ACCOUNT_LOCKED"))
+                .andDo(AuthApiDocs.login());
 
         mockMvc.perform(patch("/api/v1/admin/users/{userId}/unlock", userIdOf(loginId))
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminAccessToken()))

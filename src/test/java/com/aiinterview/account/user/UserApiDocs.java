@@ -1,6 +1,7 @@
 package com.aiinterview.account.user;
 
 import static com.aiinterview.account.support.ApiDocs.DATE;
+import static com.aiinterview.account.support.ApiDocs.LOCAL_DATE_TIME;
 import static com.aiinterview.account.support.ApiDocs.api;
 import static com.aiinterview.account.support.ApiDocs.enumField;
 import static com.aiinterview.account.support.ApiDocs.field;
@@ -27,7 +28,6 @@ import org.springframework.test.web.servlet.ResultHandler;
 public final class UserApiDocs {
 
     private static final String TAG = "user";
-    private static final String LOCAL_DATE_TIME = "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?$";
 
     private UserApiDocs() {}
 

@@ -1,7 +1,10 @@
 package com.aiinterview.account.support;
 
+import static com.epages.restdocs.apispec.ResourceDocumentation.headerWithName;
+import static com.epages.restdocs.apispec.ResourceDocumentation.parameterWithName;
 import static com.epages.restdocs.apispec.ResourceDocumentation.resource;
 import static com.epages.restdocs.apispec.Schema.schema;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.restdocs.mockmvc.MockMvcRestDocumentation.document;
 import static org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessRequest;
@@ -11,16 +14,20 @@ import static org.springframework.restdocs.snippet.Attributes.key;
 
 import com.aiinterview.account.global.error.ErrorCode;
 import com.epages.restdocs.apispec.EnumFields;
+import com.epages.restdocs.apispec.ParameterDescriptorWithType;
 import com.epages.restdocs.apispec.ResourceSnippetParameters;
 import com.epages.restdocs.apispec.ResourceSnippetParametersBuilder;
+import com.epages.restdocs.apispec.SimpleType;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.metadata.ConstraintDescriptor;
 import jakarta.validation.metadata.PropertyDescriptor;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.springframework.http.HttpHeaders;
@@ -33,6 +40,7 @@ import org.springframework.restdocs.operation.OperationResponseFactory;
 import org.springframework.restdocs.operation.preprocess.OperationPreprocessor;
 import org.springframework.restdocs.payload.FieldDescriptor;
 import org.springframework.restdocs.payload.JsonFieldType;
+import org.springframework.restdocs.snippet.AbstractDescriptor;
 import org.springframework.test.web.servlet.ResultHandler;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
@@ -42,6 +50,9 @@ public final class ApiDocs {
 
     /** 도구가 형식({@code format: date}, {@code enum})을 적게 하는 필드 타입. {@link JsonFieldType}에는 없다. */
     public static final String DATE = "date";
+
+    /** 오프셋 없는 ISO-8601 날짜·시각({@code LocalDateTime}). */
+    public static final String LOCAL_DATE_TIME = "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?$";
 
     private static final String ENUM = "enum";
 
@@ -57,14 +68,25 @@ public final class ApiDocs {
     private static final String MAX = "javax.validation.constraints.Max";
 
     /** 실행할 때마다 달라지는 값. 명세의 예시가 매번 같도록 이름과 타입이 같은 필드를 이 값으로 바꾼다. */
-    private static final Map<String, Object> FIXED_VALUES = Map.of(
-            "userId", 1,
-            "email", "user@example.com",
-            "phoneNumber", "010-1234-5678",
-            "createdAt", "2026-01-01T09:00:00",
-            "connectedAt", "2026-01-01T09:00:00",
-            "timestamp", "2026-01-01T09:00:00+09:00",
-            "traceId", "0123456789abcdef");
+    private static final Map<String, Object> FIXED_VALUES = Map.ofEntries(
+            Map.entry("userId", 1),
+            Map.entry("loginId", "user_1234"),
+            Map.entry("email", "user@example.com"),
+            Map.entry("phoneNumber", "010-1234-5678"),
+            Map.entry("createdAt", "2026-01-01T09:00:00"),
+            Map.entry("connectedAt", "2026-01-01T09:00:00"),
+            Map.entry("lockedAt", "2026-01-01T09:00:00"),
+            Map.entry("timestamp", "2026-01-01T09:00:00+09:00"),
+            Map.entry("traceId", "0123456789abcdef"),
+            Map.entry("totalElements", 1),
+            Map.entry("totalPages", 1),
+            Map.entry("accessToken", "example-access-token"),
+            Map.entry("linkToken", "example-link-token"),
+            Map.entry("kid", "example-key-id"),
+            Map.entry("n", "example-modulus"));
+
+    /** 이름별로 남긴 예시. 같은 이름에 다른 예시를 남기면 테스트 실행 순서에 따라 명세가 달라지므로 막는다. */
+    private static final Map<String, String> EXAMPLES = new ConcurrentHashMap<>();
 
     /** 인증이 필요한 API라고 도구에 알리는 헤더 값. 도구가 JWT 모양일 때만 알아본다. */
     private static final String SAMPLE_BEARER = "Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxIn0.sample";
@@ -96,16 +118,31 @@ public final class ApiDocs {
                 id += "-" + status + "-" + code;
                 builder.responseSchema(schema("ErrorResponse"))
                         .responseFields(errorFields())
-                        .responseHeaders(List.of());
+                        .responseHeaders(
+                                result.getResponse().containsHeader(HttpHeaders.RETRY_AFTER)
+                                        ? List.of(constrain(
+                                                headerWithName(HttpHeaders.RETRY_AFTER)
+                                                        .type(SimpleType.INTEGER)
+                                                        .description("다시 요청할 수 있을 때까지 남은 초"),
+                                                MIN,
+                                                Map.of("value", 1)))
+                                        : List.of());
             }
             ResourceSnippetParameters parameters = builder.build();
             // 도구는 필드를 하나도 적지 않은 본문을 검사하지 않는다.
+            byte[] request = result.getRequest().getContentAsByteArray();
             assertThat(parameters.getRequestFields().isEmpty())
                     .as("%s: 요청 본문이 있으면 requestFields를 적는다", id)
-                    .isEqualTo(result.getRequest().getContentAsByteArray() == null);
+                    .isEqualTo(request == null);
             assertThat(parameters.getResponseFields().isEmpty())
                     .as("%s: 응답 본문이 있으면 responseFields를 적는다", id)
                     .isEqualTo(body.isEmpty());
+
+            String example = (request == null ? "" : new String(StableExample.stableJson(request, true), UTF_8))
+                    + new String(StableExample.stableJson(body.getBytes(UTF_8), false), UTF_8);
+            assertThat(example)
+                    .as("%s: 같은 이름의 예시가 서로 다르다. 문서화는 한 요청에만 붙이거나, 바뀌는 값을 FIXED_VALUES에 넣는다", id)
+                    .isEqualTo(EXAMPLES.computeIfAbsent(id, name -> example));
 
             // 도구는 한 API의 요청 중 하나만 보고 인증 여부를 정한다. 토큰 없이 보낸 401에도 헤더를 넣어 결과를 같게 한다.
             boolean secured = result.getRequest().getHeader(HttpHeaders.AUTHORIZATION) != null
@@ -114,6 +151,24 @@ public final class ApiDocs {
             document(id, preprocessRequest(stable), preprocessResponse(stable), resource(parameters))
                     .handle(result);
         };
+    }
+
+    // ---------- 매개변수 ----------
+
+    /** 경로 변수로 받는 번호. */
+    public static ParameterDescriptorWithType pathId(String name, String description) {
+        return parameterWithName(name).type(SimpleType.INTEGER).description(description);
+    }
+
+    /** 생략할 수 있는 정수 쿼리. */
+    public static ParameterDescriptorWithType integerQuery(
+            String name, int defaultValue, int min, int max, String description) {
+        ParameterDescriptorWithType query = parameterWithName(name)
+                .type(SimpleType.INTEGER)
+                .defaultValue(defaultValue)
+                .optional()
+                .description(description);
+        return constrain(constrain(query, MIN, Map.of("value", min)), MAX, Map.of("value", max));
     }
 
     // ---------- 필드 ----------
@@ -130,6 +185,12 @@ public final class ApiDocs {
 
     public static FieldDescriptor enumField(String path, List<String> values, String description) {
         return field(path, ENUM, description).attributes(key("enumValues").value(values));
+    }
+
+    /** 문자열 배열. 원소의 길이나 정규식은 도구가 받지 않으므로 설명에 적는다. */
+    public static FieldDescriptor stringArray(String path, String description) {
+        return field(path, JsonFieldType.ARRAY, description)
+                .attributes(key("itemsType").value("string"));
     }
 
     /** 항상 있지만 null일 수 있는 응답 필드. */
@@ -213,7 +274,8 @@ public final class ApiDocs {
     }
 
     @SuppressWarnings("unchecked")
-    private static FieldDescriptor constrain(FieldDescriptor field, String name, Map<String, Object> configuration) {
+    private static <T extends AbstractDescriptor<T>> T constrain(
+            T field, String name, Map<String, Object> configuration) {
         List<Constraint> constraints =
                 new ArrayList<>((List<Constraint>) field.getAttributes().getOrDefault(CONSTRAINTS, List.of()));
         constraints.add(new Constraint(name, configuration));
@@ -252,14 +314,14 @@ public final class ApiDocs {
                 headers.set(HttpHeaders.AUTHORIZATION, SAMPLE_BEARER);
             }
             OperationRequestFactory factory = new OperationRequestFactory();
-            return factory.createFrom(factory.createFrom(request, headers), stableJson(request.getContent()));
+            return factory.createFrom(factory.createFrom(request, headers), stableJson(request.getContent(), true));
         }
 
         @Override
         public OperationResponse preprocess(OperationResponse response) {
             HttpHeaders headers = jsonHeaders(response.getHeaders(), response.getContent());
             OperationResponseFactory factory = new OperationResponseFactory();
-            return factory.createFrom(factory.createFrom(response, headers), stableJson(response.getContent()));
+            return factory.createFrom(factory.createFrom(response, headers), stableJson(response.getContent(), false));
         }
 
         private static HttpHeaders jsonHeaders(HttpHeaders original, byte[] content) {
@@ -271,27 +333,52 @@ public final class ApiDocs {
             return headers;
         }
 
-        private static byte[] stableJson(byte[] content) {
+        private static byte[] stableJson(byte[] content, boolean request) {
             return content.length == 0
                     ? content
-                    : JSON.writeValueAsBytes(stable(JSON.readValue(content, Object.class)));
+                    : JSON.writeValueAsBytes(stable(JSON.readValue(content, Object.class), request));
         }
 
         /** 타입이 같을 때만 바꾼다. 다르면 그대로 두어 REST Docs의 타입 검사에 걸리게 한다. */
-        private static Object stable(Object value) {
+        private static Object stable(Object value, boolean request) {
             if (value instanceof List<?> list) {
-                return list.stream().map(StableExample::stable).toList();
+                return list.stream().map(child -> stable(child, request)).toList();
             }
             if (value instanceof Map<?, ?> map) {
                 Map<Object, Object> copy = new LinkedHashMap<>();
                 map.forEach((name, child) -> {
+                    if ("fieldErrors".equals(name) && child instanceof List<?> errors) {
+                        // 검증기가 돌려주는 순서는 실행할 때마다 다르다.
+                        copy.put(
+                                name,
+                                errors.stream()
+                                        .sorted(Comparator.comparing(Object::toString))
+                                        .toList());
+                        return;
+                    }
                     Object fixed = FIXED_VALUES.get(name);
+                    if (child instanceof String text) {
+                        if (request && "code".equals(name)) {
+                            fixed = stableCode(text);
+                        } else if (!request && "path".equals(name)) {
+                            // 경로 변수의 번호
+                            fixed = text.replaceAll("/\\d+", "/1");
+                        }
+                    }
                     boolean sameType = fixed != null && child != null && fixed.getClass() == child.getClass();
-                    copy.put(name, sameType ? fixed : stable(child));
+                    copy.put(name, sameType ? fixed : stable(child, request));
                 });
                 return copy;
             }
             return value;
+        }
+
+        /** 요청의 {@code code}는 메일 인증 코드(숫자 6자리)이거나 Google 로그인 코드다. 응답의 {@code code}는 오류 코드라 그대로 둔다. */
+        private static String stableCode(String code) {
+            if (code.matches("\\d{6}")) {
+                return "123456";
+            }
+            return code.length() > 20 ? "example-authorization-code" : code;
         }
     }
 }
