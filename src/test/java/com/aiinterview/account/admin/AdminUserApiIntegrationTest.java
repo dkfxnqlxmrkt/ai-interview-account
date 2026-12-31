@@ -82,7 +82,8 @@ class AdminUserApiIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, adminAccessToken()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
-                .andExpect(jsonPath("$.fieldErrors[0].field").value("size"));
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("size"))
+                .andDo(AdminUserApiDocs.getUsers());
     }
 
     @Test
@@ -112,7 +113,8 @@ class AdminUserApiIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, adminAccessToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.userId").value(userIdOf(loginId)))
-                .andExpect(jsonPath("$.locked").value(false));
+                .andExpect(jsonPath("$.locked").value(false))
+                .andDo(AdminUserApiDocs.unlock());
     }
 
     @Test
@@ -120,7 +122,8 @@ class AdminUserApiIntegrationTest {
         mockMvc.perform(patch("/api/v1/admin/users/{userId}/unlock", Long.MAX_VALUE)
                         .header(HttpHeaders.AUTHORIZATION, adminAccessToken()))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"))
+                .andDo(AdminUserApiDocs.unlock());
     }
 
     @Test
@@ -131,17 +134,60 @@ class AdminUserApiIntegrationTest {
         mockMvc.perform(patch("/api/v1/admin/users/{userId}/unlock", userIdOf(loginId))
                         .header(HttpHeaders.AUTHORIZATION, userToken))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+                .andDo(AdminUserApiDocs.unlock());
     }
 
     @Test
     void 토큰_없이_관리자_API를_호출하면_401() throws Exception {
         mockMvc.perform(get("/api/v1/admin/users"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                .andDo(AdminUserApiDocs.getUsers());
         mockMvc.perform(patch("/api/v1/admin/users/{userId}/unlock", 1L))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                .andDo(AdminUserApiDocs.unlock());
+    }
+
+    @Test
+    void 가장_최근에_가입한_회원이_잠겨_있으면_잠긴_시각이_있다() throws Exception {
+        String adminToken = adminAccessToken();
+        String lockedLoginId = signup();
+        for (int i = 0; i < 5; i++) {
+            login(lockedLoginId, "wrong-password");
+        }
+
+        mockMvc.perform(get("/api/v1/admin/users")
+                        .param("page", "0")
+                        .param("size", "1")
+                        .header(HttpHeaders.AUTHORIZATION, adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].loginId").value(lockedLoginId))
+                .andExpect(jsonPath("$.content[0].lockedAt").isString())
+                .andDo(AdminUserApiDocs.getUsers());
+    }
+
+    @Test
+    void 서명이_틀린_토큰으로_관리자_API를_호출하면_401() throws Exception {
+        String invalid = "Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln";
+        mockMvc.perform(get("/api/v1/admin/users").header(HttpHeaders.AUTHORIZATION, invalid))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_TOKEN"))
+                .andDo(AdminUserApiDocs.getUsers());
+        mockMvc.perform(patch("/api/v1/admin/users/{userId}/unlock", 1L).header(HttpHeaders.AUTHORIZATION, invalid))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_TOKEN"))
+                .andDo(AdminUserApiDocs.unlock());
+    }
+
+    @Test
+    void 회원_번호가_숫자가_아니면_400() throws Exception {
+        mockMvc.perform(patch("/api/v1/admin/users/{userId}/unlock", "abc")
+                        .header(HttpHeaders.AUTHORIZATION, adminAccessToken()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andDo(AdminUserApiDocs.unlock());
     }
 
     private JsonNode findByLoginId(JsonNode content, String loginId) {

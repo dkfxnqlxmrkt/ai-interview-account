@@ -59,14 +59,20 @@ def contractsDir = file(providers.environmentVariable('CONTRACTS_DIR')
 // 테스트가 남기는 API 문서 조각. openapi3 태스크가 모아 build/api-spec/openapi.json을 만든다. (docs/openapi.md)
 def snippetsDir = layout.buildDirectory.dir('generated-snippets')
 def openApiFile = layout.buildDirectory.file('api-spec/openapi.json')
+// 레포에 저장한 명세. PR에서 이 파일로 호환성을 비교한다.
+def savedOpenApiFile = file('docs/openapi.json')
+// 테스트가 받은 실제 응답. openApiTest가 새로 만든 명세에 맞는지 검사한다.
+def apiResponsesFile = layout.buildDirectory.file('api-responses/responses.jsonl')
 
 tasks.named('test') {
     useJUnitPlatform {
         excludeTags 'openapi'
     }
     outputs.dir(snippetsDir)
+    outputs.file(apiResponsesFile)
     // 문서화를 지운 API의 조각이 남아 명세에 계속 나오지 않게 비운다.
-    doFirst { delete snippetsDir }
+    doFirst { delete snippetsDir, apiResponsesFile }
+    systemProperty 'api.responses.file', apiResponsesFile.get().asFile.path
     inputs.dir(contractsDir)
     systemProperty 'contracts.dir', contractsDir.path
 }
@@ -86,6 +92,11 @@ afterEvaluate {
             def spec = new groovy.json.JsonSlurper().parse(openApiFile.get().asFile)
             // 도구는 생략할 수 있는 필드를 모두 null 허용으로 적는다. PATCH의 name은 생략할 수 있지만 null은 400이다.
             spec.components.schemas.UpdateMeRequest.properties.name.remove('nullable')
+            // 도구는 본문이 필수인지 적지 않는다. 이 서버의 요청 본문은 모두 필수다. 선택인 본문이 생기면 OpenApiCoverageTest가 알려 준다.
+            spec.paths.values()*.values().flatten().each { if (it.requestBody) it.requestBody.required = true }
+            // 도구에는 쿠키 매개변수가 없어 헤더로 적은 것을 바꾼다.
+            spec.paths.values()*.values().flatten()*.parameters.flatten()
+                    .findAll { it?.name == 'ais_refresh_token' }.each { it.in = 'cookie' }
             // 도구는 조각을 파일 시스템 순서로 읽어 PC마다 순서가 다르다. 키를 정렬해 항상 같은 파일을 만든다.
             // enum에는 null을 넣지 못하므로 null 허용 enum에 여기서 더한다. 없으면 검사기가 null을 거부한다.
             def normalize
@@ -94,17 +105,51 @@ afterEvaluate {
                 if (!(node instanceof Map)) return node
                 def sorted = new TreeMap(node.collectEntries { k, v -> [k, normalize(v)] })
                 if (sorted.nullable == true && sorted.enum) sorted.enum << null
+                // 도구는 정수 매개변수를 모두 int32로 적는다. userId는 long이다.
+                if (sorted.format == 'int32') sorted.remove('format')
+                // 도구는 예시를 문자열로 적는다. JSON 값으로 바꾼다.
+                if (sorted.examples instanceof Map) {
+                    sorted.examples.values().each { it.value = new groovy.json.JsonSlurper().parseText(it.value) }
+                }
                 sorted
             }
             def json = new groovy.json.JsonGenerator.Options().disableUnicodeEscaping().build().toJson(normalize(spec))
-            openApiFile.get().asFile.text = groovy.json.JsonOutput.prettyPrint(json, true) + '\n'
+            openApiFile.get().asFile.setText(groovy.json.JsonOutput.prettyPrint(json, true) + '\n', 'UTF-8')
         }
     }
 }
 
-// 서버의 API가 명세에 모두 있는지 확인한다. 전체 테스트가 끝난 뒤의 명세를 봐야 하므로 test와 나눈다.
+tasks.register('updateOpenApi', Copy) {
+    description = '전체 테스트로 만든 명세를 docs/openapi.json에 저장한다.'
+    group = 'documentation'
+    dependsOn 'openapi3'
+    from openApiFile
+    into savedOpenApiFile.parentFile
+}
+
+def checkOpenApi = tasks.register('checkOpenApi') {
+    description = '저장한 docs/openapi.json이 테스트로 만든 명세와 같은지 확인한다.'
+    group = 'verification'
+    dependsOn 'openapi3'
+    mustRunAfter 'updateOpenApi'
+    doLast {
+        def created = openApiFile.get().asFile
+        if (!savedOpenApiFile.exists() || savedOpenApiFile.bytes != created.bytes) {
+            def saved = savedOpenApiFile.exists() ? savedOpenApiFile.readLines('UTF-8') : []
+            def lines = created.readLines('UTF-8')
+            def at = (0..<Math.max(saved.size(), lines.size())).find { saved[it] != lines[it] } ?: 0
+            throw new GradleException("""docs/openapi.json이 테스트로 만든 명세와 다릅니다. 아래 명령으로 갱신하고 같이 커밋하세요.
+    ./gradlew updateOpenApi
+처음 다른 줄(${at + 1}):
+    저장한 파일: ${saved[at]}
+    만든 명세:   ${lines[at]}""")
+        }
+    }
+}
+
+// 서버의 API가 명세에 모두 있고 실제 응답이 명세에 맞는지 확인한다. 전체 테스트가 끝난 뒤의 명세를 봐야 하므로 test와 나눈다.
 def openApiTest = tasks.register('openApiTest', Test) {
-    description = '서버에 등록된 API가 openapi.json에 모두 있는지 확인한다.'
+    description = '서버의 API가 명세에 모두 있고 실제 응답이 명세에 맞는지 확인한다.'
     group = 'verification'
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
@@ -113,13 +158,15 @@ def openApiTest = tasks.register('openApiTest', Test) {
     }
     dependsOn 'openapi3'
     inputs.file(openApiFile)
+    inputs.file(apiResponsesFile)
     systemProperty 'openapi.file', openApiFile.get().asFile.path
+    systemProperty 'api.responses.file', apiResponsesFile.get().asFile.path
     // 빠진 API 이름을 콘솔과 CI 로그에서 바로 보게 한다.
     testLogging.exceptionFormat = 'full'
 }
 
 tasks.named('check') {
-    dependsOn openApiTest
+    dependsOn openApiTest, checkOpenApi
 }
 
 spotless {

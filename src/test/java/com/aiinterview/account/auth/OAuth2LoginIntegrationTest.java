@@ -145,20 +145,23 @@ class OAuth2LoginIntegrationTest {
 
         link(pending.linkToken(), "wrong-password")
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+                .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"))
+                .andDo(AuthApiDocs.linkOAuth2());
         assertThat(connectionCount(existingUserId)).isZero();
 
         link(pending.linkToken(), PASSWORD)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").isString())
                 .andExpect(jsonPath("$.refreshToken").doesNotExist())
-                .andExpect(cookie().exists(RefreshTokenCookies.NAME));
+                .andExpect(cookie().exists(RefreshTokenCookies.NAME))
+                .andDo(AuthApiDocs.linkOAuth2());
         assertThat(connectionCount(existingUserId)).isOne();
 
         // 연결한 토큰은 다시 쓸 수 없고, 같은 Google 계정의 다음 로그인은 바로 된다.
         link(pending.linkToken(), PASSWORD)
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("INVALID_OAUTH2_LINK_TOKEN"));
+                .andExpect(jsonPath("$.code").value("INVALID_OAUTH2_LINK_TOKEN"))
+                .andDo(AuthApiDocs.linkOAuth2());
         OAuth2LoginResult again = loginService.loginOrRegister(info);
         assertThat(again.linkToken()).isNull();
         assertThat(again.user().getId()).isEqualTo(existingUserId);
@@ -190,8 +193,38 @@ class OAuth2LoginIntegrationTest {
         }
         link(linkToken, "wrong-password")
                 .andExpect(status().isLocked())
-                .andExpect(jsonPath("$.code").value("ACCOUNT_LOCKED"));
+                .andExpect(jsonPath("$.code").value("ACCOUNT_LOCKED"))
+                .andDo(AuthApiDocs.linkOAuth2());
         link(linkToken, PASSWORD).andExpect(status().isLocked());
+    }
+
+    @Test
+    void 비밀번호를_확인하는_동안_다른_Google_계정이_연결됐으면_409() throws Exception {
+        String email = uniqueEmail("naver.com");
+        Long userId = signup(uniqueLoginId(), email);
+        String linkToken = loginService.loginOrRegister(googleUser(email, true)).linkToken();
+        jdbcTemplate.update("""
+                INSERT INTO user_oauth_connections (user_idx, provider_idx, oauth2_user_id)
+                SELECT ?, idx, ? FROM oauth2_providers WHERE name = 'GOOGLE'
+                """, userId, "google-" + UUID.randomUUID());
+
+        link(linkToken, PASSWORD)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DUPLICATE_EMAIL"))
+                .andDo(AuthApiDocs.linkOAuth2());
+        assertThat(connectionCount(userId)).isOne();
+    }
+
+    @Test
+    void 코드나_비밀번호가_비어_있으면_400() throws Exception {
+        exchange("")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andDo(AuthApiDocs.exchangeOAuth2Code());
+        link("link-token", "")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andDo(AuthApiDocs.linkOAuth2());
     }
 
     @Test
@@ -228,11 +261,13 @@ class OAuth2LoginIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").isString())
                 .andExpect(jsonPath("$.refreshToken").doesNotExist())
-                .andExpect(cookie().exists(RefreshTokenCookies.NAME));
+                .andExpect(cookie().exists(RefreshTokenCookies.NAME))
+                .andDo(AuthApiDocs.exchangeOAuth2Code());
 
         exchange(code)
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("INVALID_AUTHORIZATION_CODE"));
+                .andExpect(jsonPath("$.code").value("INVALID_AUTHORIZATION_CODE"))
+                .andDo(AuthApiDocs.exchangeOAuth2Code());
     }
 
     @Test

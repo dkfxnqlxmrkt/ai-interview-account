@@ -167,6 +167,7 @@ class AccessTokenKeyIntegrationTest {
     private String jwksBody() throws Exception {
         return mockMvc.perform(get("/.well-known/jwks.json"))
                 .andExpect(status().isOk())
+                .andDo(AuthApiDocs.jwks())
                 .andReturn()
                 .getResponse()
                 .getContentAsString();

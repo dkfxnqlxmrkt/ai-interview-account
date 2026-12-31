@@ -43,6 +43,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.ResultHandler;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -89,7 +90,9 @@ class AccountRecoveryIntegrationTest {
     void 아이디_찾기_코드를_확인하면_그_이메일_계정의_아이디를_받고_코드는_한_번만_쓴다() throws Exception {
         signup();
 
-        perform(post("/api/v1/auth/login-id-recovery"), Map.of("email", email)).andExpect(status().isNoContent());
+        perform(post("/api/v1/auth/login-id-recovery"), Map.of("email", email))
+                .andExpect(status().isNoContent())
+                .andDo(AuthApiDocs.requestLoginId());
         String code = sentCode("[AI 면접] 아이디 찾기 인증 코드");
 
         String body = perform(post("/api/v1/auth/login-id-recovery/confirm"), Map.of("email", email, "code", code))
@@ -103,7 +106,8 @@ class AccountRecoveryIntegrationTest {
 
         perform(post("/api/v1/auth/login-id-recovery/confirm"), Map.of("email", email, "code", code))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VERIFICATION_CODE_EXPIRED"));
+                .andExpect(jsonPath("$.code").value("VERIFICATION_CODE_EXPIRED"))
+                .andDo(AuthApiDocs.confirmLoginId());
     }
 
     @Test
@@ -117,6 +121,7 @@ class AccountRecoveryIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.loginId").value(nullValue()))
                 .andExpect(jsonPath("$.oauthProviders[0]").value("GOOGLE"))
+                .andDo(AuthApiDocs.confirmLoginId())
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
@@ -147,7 +152,8 @@ class AccountRecoveryIntegrationTest {
             perform(post("/api/v1/auth/login-id-recovery"), Map.of("email", target))
                     .andExpect(status().isNoContent())
                     .andExpect(content().string(""));
-            expectTooFrequent(post("/api/v1/auth/login-id-recovery"), Map.of("email", target));
+            expectTooFrequent(
+                    post("/api/v1/auth/login-id-recovery"), Map.of("email", target), AuthApiDocs.requestLoginId());
         }
         verify(mailSender, timeout(5000)).send(any(SimpleMailMessage.class));
 
@@ -162,7 +168,7 @@ class AccountRecoveryIntegrationTest {
             perform(post("/api/v1/auth/password-reset"), target)
                     .andExpect(status().isNoContent())
                     .andExpect(content().string(""));
-            expectTooFrequent(post("/api/v1/auth/password-reset"), target);
+            expectTooFrequent(post("/api/v1/auth/password-reset"), target, AuthApiDocs.requestPasswordReset());
         }
         SimpleMailMessage message = lastMail();
         assertThat(message.getTo()).as("일치한 계정에만 보낸다").containsExactly(email);
@@ -171,11 +177,13 @@ class AccountRecoveryIntegrationTest {
         // 메일을 받지 못한 요청의 코드 확인은 틀린 코드와 같은 오류다.
         perform(post("/api/v1/auth/login-id-recovery/confirm"), Map.of("email", unknown, "code", "123456"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_VERIFICATION_CODE"));
+                .andExpect(jsonPath("$.code").value("INVALID_VERIFICATION_CODE"))
+                .andDo(AuthApiDocs.confirmLoginId());
         for (String target : new String[] {otherEmail, unknown}) {
             perform(post("/api/v1/auth/password-reset/confirm"), Map.of("email", target, "code", "123456"))
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("INVALID_VERIFICATION_CODE"));
+                    .andExpect(jsonPath("$.code").value("INVALID_VERIFICATION_CODE"))
+                    .andDo(AuthApiDocs.confirmPasswordReset());
         }
     }
 
@@ -190,19 +198,24 @@ class AccountRecoveryIntegrationTest {
         loginRequest(PASSWORD).andExpect(jsonPath("$.code").value("ACCOUNT_LOCKED"));
 
         perform(post("/api/v1/auth/password-reset"), Map.of("loginId", loginId, "email", email))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isNoContent())
+                .andDo(AuthApiDocs.requestPasswordReset());
         String code = sentCode("[AI 면접] 비밀번호 재설정 인증 코드");
         String wrong = code.equals("000000") ? "111111" : "000000";
 
         complete(code)
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VERIFICATION_CODE_EXPIRED"));
+                .andExpect(jsonPath("$.code").value("VERIFICATION_CODE_EXPIRED"))
+                .andDo(AuthApiDocs.completePasswordReset());
         perform(post("/api/v1/auth/password-reset/confirm"), Map.of("email", email, "code", wrong))
                 .andExpect(jsonPath("$.code").value("INVALID_VERIFICATION_CODE"));
         perform(post("/api/v1/auth/password-reset/confirm"), Map.of("email", email, "code", code))
-                .andExpect(status().isNoContent());
-        complete(wrong).andExpect(jsonPath("$.code").value("INVALID_VERIFICATION_CODE"));
-        complete(code).andExpect(status().isNoContent());
+                .andExpect(status().isNoContent())
+                .andDo(AuthApiDocs.confirmPasswordReset());
+        complete(wrong)
+                .andExpect(jsonPath("$.code").value("INVALID_VERIFICATION_CODE"))
+                .andDo(AuthApiDocs.completePasswordReset());
+        complete(code).andExpect(status().isNoContent()).andDo(AuthApiDocs.completePasswordReset());
         complete(code)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VERIFICATION_CODE_EXPIRED"));
@@ -218,7 +231,8 @@ class AccountRecoveryIntegrationTest {
 
         perform(post("/api/v1/auth/password-reset/confirm"), Map.of("email", email, "code", findCode))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VERIFICATION_CODE_EXPIRED"));
+                .andExpect(jsonPath("$.code").value("VERIFICATION_CODE_EXPIRED"))
+                .andDo(AuthApiDocs.confirmPasswordReset());
 
         clearInvocations(mailSender);
         perform(post("/api/v1/auth/password-reset"), Map.of("loginId", loginId, "email", email))
@@ -289,6 +303,74 @@ class AccountRecoveryIntegrationTest {
         verify(mailSender, timeout(5000).times(2)).send(any(SimpleMailMessage.class));
     }
 
+    @Test
+    void 아이디_찾기_코드를_5번_틀리면_429() throws Exception {
+        signup();
+        perform(post("/api/v1/auth/login-id-recovery"), Map.of("email", email)).andExpect(status().isNoContent());
+        Map<String, String> wrong = Map.of("email", email, "code", wrongCode(sentCode("[AI 면접] 아이디 찾기 인증 코드")));
+
+        for (int i = 0; i < 4; i++) {
+            perform(post("/api/v1/auth/login-id-recovery/confirm"), wrong).andExpect(status().isBadRequest());
+        }
+        perform(post("/api/v1/auth/login-id-recovery/confirm"), wrong)
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("VERIFICATION_ATTEMPTS_EXCEEDED"))
+                .andDo(AuthApiDocs.confirmLoginId());
+    }
+
+    @Test
+    void 비밀번호_재설정_코드를_모두_5번_틀리면_확인도_재설정도_429() throws Exception {
+        signup();
+        perform(post("/api/v1/auth/password-reset"), Map.of("loginId", loginId, "email", email))
+                .andExpect(status().isNoContent());
+        String code = sentCode("[AI 면접] 비밀번호 재설정 인증 코드");
+        String wrong = wrongCode(code);
+        perform(post("/api/v1/auth/password-reset/confirm"), Map.of("email", email, "code", code))
+                .andExpect(status().isNoContent());
+
+        for (int i = 0; i < 4; i++) {
+            complete(wrong).andExpect(status().isBadRequest());
+        }
+        complete(wrong)
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("VERIFICATION_ATTEMPTS_EXCEEDED"))
+                .andDo(AuthApiDocs.completePasswordReset());
+        perform(post("/api/v1/auth/password-reset/confirm"), Map.of("email", email, "code", wrong))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("VERIFICATION_ATTEMPTS_EXCEEDED"))
+                .andDo(AuthApiDocs.confirmPasswordReset());
+    }
+
+    @Test
+    void 형식이_틀린_요청은_400() throws Exception {
+        Map<String, String> wrongCode = Map.of("email", email, "code", "12ab");
+
+        expectInvalidInput(
+                post("/api/v1/auth/login-id-recovery"), Map.of("email", "not-an-email"), AuthApiDocs.requestLoginId());
+        expectInvalidInput(post("/api/v1/auth/login-id-recovery/confirm"), wrongCode, AuthApiDocs.confirmLoginId());
+        expectInvalidInput(
+                post("/api/v1/auth/password-reset"),
+                Map.of("loginId", "", "email", email),
+                AuthApiDocs.requestPasswordReset());
+        expectInvalidInput(post("/api/v1/auth/password-reset/confirm"), wrongCode, AuthApiDocs.confirmPasswordReset());
+        expectInvalidInput(
+                post("/api/v1/auth/password-reset/complete"),
+                Map.of("email", email, "code", "123456", "newPassword", "short"),
+                AuthApiDocs.completePasswordReset());
+    }
+
+    private void expectInvalidInput(MockHttpServletRequestBuilder request, Map<String, String> body, ResultHandler docs)
+            throws Exception {
+        perform(request, body)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andDo(docs);
+    }
+
+    private static String wrongCode(String code) {
+        return code.equals("000000") ? "111111" : "000000";
+    }
+
     /** 새 비밀번호로만 로그인되고, 기존 Refresh Token은 모두 쓸 수 없고, 기존 Access Token은 아직 쓸 수 있다. */
     private void expectPasswordChanged(JsonNode... devices) throws Exception {
         loginRequest(PASSWORD).andExpect(status().isUnauthorized());
@@ -306,11 +388,13 @@ class AccountRecoveryIntegrationTest {
         }
     }
 
-    private void expectTooFrequent(MockHttpServletRequestBuilder request, Map<String, String> body) throws Exception {
+    private void expectTooFrequent(MockHttpServletRequestBuilder request, Map<String, String> body, ResultHandler docs)
+            throws Exception {
         String retryAfter = perform(request, body)
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("EMAIL_VERIFICATION_TOO_FREQUENT"))
                 .andExpect(header().exists(HttpHeaders.RETRY_AFTER))
+                .andDo(docs)
                 .andReturn()
                 .getResponse()
                 .getHeader(HttpHeaders.RETRY_AFTER);

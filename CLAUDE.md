@@ -25,7 +25,8 @@ AI 면접 시스템의 계정 서비스 레포지토리. 멀티레포 구성·�
 ./gradlew spotlessCheck  # 포맷 검사만 (Java 변경이 없을 때 등)
 ./gradlew spotlessApply  # 포맷 고치기
 ./gradlew test --tests '*ClassName*'   # 단일 테스트
-./gradlew openApiTest    # OpenAPI 명세 생성 + 빠진 API 확인. build에 들어 있다
+./gradlew updateOpenApi  # API를 바꿨을 때. 전체 테스트로 docs/openapi.json을 갱신한다
+./gradlew openApiTest    # 빠진 API·실제 응답이 명세에 맞는지 확인. build에 들어 있다
 ```
 
 - 테스트에는 Docker와 이웃 폴더 `../ai-interview-backend`(계약 폴더 `src/test/resources/contracts`)가 필요하다. 계약 폴더가 다른 곳에 있으면 환경변수 `CONTRACTS_DIR`로 알려 준다. 폴더가 없으면 테스트가 실패한다.
@@ -83,7 +84,8 @@ Google 로그인 도중의 정보를 서버 메모리(HTTP 세션)에 두므로 
 
 ### 계약
 
-- 새 API는 통합 테스트에 문서화를 붙여 OpenAPI 명세에 넣는다. 빠뜨리면 `build`가 실패한다. 방법은 `docs/openapi.md`에 있다.
+- 새 API와 오류 응답은 통합 테스트에 문서화를 붙여 OpenAPI 명세(`docs/openapi.json`)에 넣는다. 빠뜨리거나 갱신하지 않으면 `build`가 실패한다. 방법은 `docs/openapi.md`에 있다.
+- 화면을 깨뜨리는 명세 변경은 PR의 CI가 막는다. 의도한 변경이라도 `.github/openapi/allowed-changes.txt`에 스스로 적지 말고 조율자에게 먼저 묻는다.
 - REST 응답·`user.withdrawn`·연락처 응답의 원본은 backend `src/test/resources/contracts/`다. 이 레포에 복사하지 않는다.
 - 바꿔야 하면 Confluence 문서 → backend → 이 레포 순서로 한다.
 
@@ -117,7 +119,7 @@ Claude Code 작업 시 추가 사항:
 - 리뷰어 주의 항목(`.claude/aic.json`의 `reviewFlags`)에 걸리면 본문 "주요 변경 사항"에 적는다.
   - DB 마이그레이션: 새 파일명과 스키마 변경 요약
   - 설정 파일: 새 환경변수와 기본값, 로컬·운영에 필요한 값. `docs/docker.md` 표도 고친다.
-  - API 계층·에러 코드: 계약과의 호환성 (호환되지 않으면 `BREAKING CHANGE`)
+  - API 계층·에러 코드: 계약과의 호환성 (호환되지 않으면 `BREAKING CHANGE`와 허용 항목의 이유), 명세 갱신 여부
   - 탈퇴 소식 발행: 토픽 설정(파티션 3, 복제 1, `retention.ms=-1`)이 그대로인지, 발행 스위치 기본값이 켜짐인지
   - 보안 설정·빌드 의존성: 바뀐 인증·인가·CORS 규칙, 추가·변경한 의존성
 - Docker가 실행 중이 아니어서 테스트를 못 돌렸으면 그 사실을 그대로 적는다. 결과를 추측해 적지 않는다.

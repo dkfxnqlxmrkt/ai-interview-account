@@ -38,6 +38,7 @@ class InternalUserApiIntegrationTest {
 
         String body = mockMvc.perform(get(CONTACT, user.id()))
                 .andExpect(status().isOk())
+                .andDo(InternalUserApiDocs.getContact())
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
@@ -55,11 +56,20 @@ class InternalUserApiIntegrationTest {
         String body = mockMvc.perform(get(CONTACT, Long.MAX_VALUE))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"))
+                .andDo(InternalUserApiDocs.getContact())
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
 
         Contracts.assertValid(Contracts.REST_ERROR, body);
+    }
+
+    @Test
+    void 회원_번호가_숫자가_아니면_400() throws Exception {
+        mockMvc.perform(get(CONTACT, "abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andDo(InternalUserApiDocs.getContact());
     }
 
     @Test

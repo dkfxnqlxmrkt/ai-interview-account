@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.aiinterview.account.admin.AdminUserApiDocs;
 import com.aiinterview.account.auth.api.RefreshTokenCookies;
 import com.aiinterview.account.support.IntegrationTest;
 import com.aiinterview.account.support.RefreshCookies;
@@ -43,7 +44,8 @@ class AuthApiIntegrationTest {
         String loginId = uniqueLoginId();
         signup(loginId, "password123", loginId + "@example.com")
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.userId").isNumber());
+                .andExpect(jsonPath("$.userId").isNumber())
+                .andDo(AuthApiDocs.signup());
 
         JsonNode tokens = login(loginId, "password123");
         assertThat(tokens.get("tokenType").asString()).isEqualTo("Bearer");
@@ -62,7 +64,29 @@ class AuthApiIntegrationTest {
 
         signup(loginId, "password123", "other-" + loginId + "@example.com")
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("DUPLICATE_LOGIN_ID"));
+                .andExpect(jsonPath("$.code").value("DUPLICATE_LOGIN_ID"))
+                .andDo(AuthApiDocs.signup());
+    }
+
+    @Test
+    void 이미_가입된_이메일로_가입하면_409() throws Exception {
+        String email = uniqueLoginId() + "@example.com";
+        signup(uniqueLoginId(), "password123", email).andExpect(status().isCreated());
+
+        signup(uniqueLoginId(), "password123", email)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DUPLICATE_EMAIL"))
+                .andDo(AuthApiDocs.signup());
+    }
+
+    @Test
+    void 비밀번호가_비어_있으면_400() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("loginId", uniqueLoginId(), "password", ""))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andDo(AuthApiDocs.login());
     }
 
     @Test
@@ -71,7 +95,8 @@ class AuthApiIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
                 .andExpect(jsonPath("$.fieldErrors.length()").value(3))
-                .andExpect(jsonPath("$.traceId").isString());
+                .andExpect(jsonPath("$.traceId").isString())
+                .andDo(AuthApiDocs.signup());
     }
 
     @Test
@@ -83,7 +108,8 @@ class AuthApiIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("loginId", loginId, "password", "wrong-password"))))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+                .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"))
+                .andDo(AuthApiDocs.login());
     }
 
     @Test
@@ -108,7 +134,8 @@ class AuthApiIntegrationTest {
 
         mockMvc.perform(get("/api/v1/admin/users").header(HttpHeaders.AUTHORIZATION, bearer(tokens)))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+                .andDo(AdminUserApiDocs.getUsers());
     }
 
     @Test
@@ -119,6 +146,7 @@ class AuthApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").isString())
                 .andExpect(jsonPath("$.refreshToken").doesNotExist())
+                .andDo(AuthApiDocs.refresh())
                 .andReturn();
         String second = RefreshCookies.value(refreshed);
         assertThat(second).isNotBlank().isNotEqualTo(first);
@@ -137,7 +165,8 @@ class AuthApiIntegrationTest {
     void 쿠키_없이_재발급하면_401() throws Exception {
         mockMvc.perform(post("/api/v1/auth/refresh"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("INVALID_TOKEN"));
+                .andExpect(jsonPath("$.code").value("INVALID_TOKEN"))
+                .andDo(AuthApiDocs.refresh());
     }
 
     @Test
@@ -147,7 +176,8 @@ class AuthApiIntegrationTest {
         mockMvc.perform(post("/api/v1/auth/logout").cookie(RefreshCookies.of(refreshToken)))
                 .andExpect(status().isNoContent())
                 .andExpect(cookie().maxAge(RefreshTokenCookies.NAME, 0))
-                .andExpect(cookie().value(RefreshTokenCookies.NAME, ""));
+                .andExpect(cookie().value(RefreshTokenCookies.NAME, ""))
+                .andDo(AuthApiDocs.logout());
 
         refresh(refreshToken).andExpect(status().isUnauthorized());
     }
@@ -207,6 +237,7 @@ class AuthApiIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("loginId", loginId, "password", password))))
                 .andExpect(status().isOk())
+                .andDo(AuthApiDocs.login())
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
