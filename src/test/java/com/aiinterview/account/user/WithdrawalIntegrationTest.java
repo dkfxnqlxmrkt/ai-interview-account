@@ -95,7 +95,8 @@ class WithdrawalIntegrationTest {
                 .andExpect(content().string(""))
                 .andExpect(cookie().value(RefreshTokenCookies.NAME, ""))
                 .andExpect(cookie().maxAge(RefreshTokenCookies.NAME, 0))
-                .andExpect(cookie().path(RefreshTokenCookies.NAME, "/api/v1/auth"));
+                .andExpect(cookie().path(RefreshTokenCookies.NAME, "/api/v1/auth"))
+                .andDo(UserApiDocs.withdraw());
 
         assertThat(rowCounts(leaver))
                 .allSatisfy((table, count) -> assertThat(count).as(table).isZero());
@@ -113,7 +114,8 @@ class WithdrawalIntegrationTest {
 
         withdraw(account.authorization(), Map.of("currentPassword", PASSWORD))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"))
+                .andDo(UserApiDocs.withdraw());
         mockMvc.perform(post("/api/v1/auth/refresh").cookie(account.refreshToken()))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_TOKEN"));
@@ -156,15 +158,18 @@ class WithdrawalIntegrationTest {
         // 이메일만으로는 탈퇴할 수 없다. (Google을 함께 연결한 계정도 같다)
         withdraw(account.authorization(), Map.of("email", account.email()))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andDo(UserApiDocs.withdraw());
         for (int i = 0; i < 4; i++) {
             withdraw(account.authorization(), Map.of("currentPassword", "wrong-password"))
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("INVALID_CURRENT_PASSWORD"));
+                    .andExpect(jsonPath("$.code").value("INVALID_CURRENT_PASSWORD"))
+                    .andDo(UserApiDocs.withdraw());
         }
         withdraw(account.authorization(), Map.of("currentPassword", "wrong-password"))
                 .andExpect(status().isLocked())
-                .andExpect(jsonPath("$.code").value("ACCOUNT_LOCKED"));
+                .andExpect(jsonPath("$.code").value("ACCOUNT_LOCKED"))
+                .andDo(UserApiDocs.withdraw());
         withdraw(account.authorization(), Map.of("currentPassword", PASSWORD)).andExpect(status().isLocked());
 
         assertThat(rowCounts(account)).isEqualTo(before);
@@ -184,6 +189,7 @@ class WithdrawalIntegrationTest {
         String body = withdraw(authorization, Map.of("email", "other@example.com"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("EMAIL_MISMATCH"))
+                .andDo(UserApiDocs.withdraw())
                 .andReturn()
                 .getResponse()
                 .getContentAsString();

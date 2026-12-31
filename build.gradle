@@ -2,6 +2,7 @@ plugins {
     id 'java'
     id 'org.springframework.boot' version '4.2.0'
     id 'io.spring.dependency-management' version '1.1.7'
+    id 'com.epages.restdocs-api-spec' version '0.20.2'
     id 'com.diffplug.spotless' version '8.12.0'
 }
 
@@ -42,6 +43,9 @@ dependencies {
     testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
     testImplementation 'org.testcontainers:testcontainers-postgresql'
     testImplementation 'org.testcontainers:testcontainers-kafka'
+    testImplementation 'org.springframework.boot:spring-boot-restdocs'
+    testImplementation 'org.springframework.restdocs:spring-restdocs-mockmvc'
+    testImplementation 'com.epages:restdocs-api-spec-mockmvc:0.20.2'
     testImplementation 'com.networknt:json-schema-validator:3.0.9'
     testCompileOnly 'org.projectlombok:lombok'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -52,10 +56,70 @@ dependencies {
 def contractsDir = file(providers.environmentVariable('CONTRACTS_DIR')
         .getOrElse('../ai-interview-backend/src/test/resources/contracts'))
 
+// 테스트가 남기는 API 문서 조각. openapi3 태스크가 모아 build/api-spec/openapi.json을 만든다. (docs/openapi.md)
+def snippetsDir = layout.buildDirectory.dir('generated-snippets')
+def openApiFile = layout.buildDirectory.file('api-spec/openapi.json')
+
 tasks.named('test') {
-    useJUnitPlatform()
+    useJUnitPlatform {
+        excludeTags 'openapi'
+    }
+    outputs.dir(snippetsDir)
+    // 문서화를 지운 API의 조각이 남아 명세에 계속 나오지 않게 비운다.
+    doFirst { delete snippetsDir }
     inputs.dir(contractsDir)
     systemProperty 'contracts.dir', contractsDir.path
+}
+
+openapi3 {
+    title = 'AI 면접 계정 서비스 API'
+    format = 'json'
+    outputFileNamePrefix = 'openapi'
+}
+
+// 플러그인도 afterEvaluate에서 태스크를 등록하므로 그 뒤에 고친다.
+afterEvaluate {
+    tasks.named('openapi3') {
+        // 기본값은 check 의존이다. check가 아래 openApiTest로 명세를 검사하므로 test에만 의존하게 바꾼다.
+        dependsOn = ['test']
+        doLast {
+            def spec = new groovy.json.JsonSlurper().parse(openApiFile.get().asFile)
+            // 도구는 생략할 수 있는 필드를 모두 null 허용으로 적는다. PATCH의 name은 생략할 수 있지만 null은 400이다.
+            spec.components.schemas.UpdateMeRequest.properties.name.remove('nullable')
+            // 도구는 조각을 파일 시스템 순서로 읽어 PC마다 순서가 다르다. 키를 정렬해 항상 같은 파일을 만든다.
+            // enum에는 null을 넣지 못하므로 null 허용 enum에 여기서 더한다. 없으면 검사기가 null을 거부한다.
+            def normalize
+            normalize = { node ->
+                if (node instanceof List) return node.collect(normalize)
+                if (!(node instanceof Map)) return node
+                def sorted = new TreeMap(node.collectEntries { k, v -> [k, normalize(v)] })
+                if (sorted.nullable == true && sorted.enum) sorted.enum << null
+                sorted
+            }
+            def json = new groovy.json.JsonGenerator.Options().disableUnicodeEscaping().build().toJson(normalize(spec))
+            openApiFile.get().asFile.text = groovy.json.JsonOutput.prettyPrint(json, true) + '\n'
+        }
+    }
+}
+
+// 서버의 API가 명세에 모두 있는지 확인한다. 전체 테스트가 끝난 뒤의 명세를 봐야 하므로 test와 나눈다.
+def openApiTest = tasks.register('openApiTest', Test) {
+    description = '서버에 등록된 API가 openapi.json에 모두 있는지 확인한다.'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        includeTags 'openapi'
+    }
+    dependsOn 'openapi3'
+    inputs.file(openApiFile)
+    systemProperty 'openapi.file', openApiFile.get().asFile.path
+    // 빠진 API 이름을 콘솔과 CI 로그에서 바로 보게 한다.
+    testLogging.exceptionFormat = 'full'
+}
+
+tasks.named('check') {
+    dependsOn openApiTest
 }
 
 spotless {

@@ -25,6 +25,7 @@ AI 면접 시스템의 계정 서비스 레포지토리. 멀티레포 구성·�
 ./gradlew spotlessCheck  # 포맷 검사만 (Java 변경이 없을 때 등)
 ./gradlew spotlessApply  # 포맷 고치기
 ./gradlew test --tests '*ClassName*'   # 단일 테스트
+./gradlew openApiTest    # OpenAPI 명세 생성 + 빠진 API 확인. build에 들어 있다
 ```
 
 - 테스트에는 Docker와 이웃 폴더 `../ai-interview-backend`(계약 폴더 `src/test/resources/contracts`)가 필요하다. 계약 폴더가 다른 곳에 있으면 환경변수 `CONTRACTS_DIR`로 알려 준다. 폴더가 없으면 테스트가 실패한다.
@@ -82,6 +83,7 @@ Google 로그인 도중의 정보를 서버 메모리(HTTP 세션)에 두므로 
 
 ### 계약
 
+- 새 API는 통합 테스트에 문서화를 붙여 OpenAPI 명세에 넣는다. 빠뜨리면 `build`가 실패한다. 방법은 `docs/openapi.md`에 있다.
 - REST 응답·`user.withdrawn`·연락처 응답의 원본은 backend `src/test/resources/contracts/`다. 이 레포에 복사하지 않는다.
 - 바꿔야 하면 Confluence 문서 → backend → 이 레포 순서로 한다.
 
