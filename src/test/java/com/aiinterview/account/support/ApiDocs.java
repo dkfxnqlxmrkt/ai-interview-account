@@ -23,6 +23,7 @@ import jakarta.validation.Validator;
 import jakarta.validation.metadata.ConstraintDescriptor;
 import jakarta.validation.metadata.PropertyDescriptor;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -346,6 +347,15 @@ public final class ApiDocs {
             if (value instanceof Map<?, ?> map) {
                 Map<Object, Object> copy = new LinkedHashMap<>();
                 map.forEach((name, child) -> {
+                    if ("fieldErrors".equals(name) && child instanceof List<?> errors) {
+                        // 검증기가 돌려주는 순서는 실행할 때마다 다르다.
+                        copy.put(
+                                name,
+                                errors.stream()
+                                        .sorted(Comparator.comparing(Object::toString))
+                                        .toList());
+                        return;
+                    }
                     Object fixed = FIXED_VALUES.get(name);
                     if (child instanceof String text) {
                         if (request && "code".equals(name)) {
